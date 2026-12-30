@@ -263,11 +263,17 @@ function renderRules(){return heading('House rules','',btn('Add rule','add-rule'
 // Vipps does not report private payments back, so the payer sets the amount here and can correct it afterwards.
 const oreOf=value=>{const m=/^(\d{1,8})(?:[.,](\d{1,2}))?$/.exec(value.trim());return m?Number(m[1])*100+Number((m[2]||'').padEnd(2,'0')):0;};
 let vippsOpened=false;
+const vippsAmount=n=>plain(n).replace('.00','').replace('.',',');
+// Copies the amount first and opens Vipps after, because leaving the page can stop the copy. Vipps opens even if copying fails or hangs.
+async function openVipps(link){
+  try{await Promise.race([navigator.clipboard.writeText(link.dataset.copy),new Promise(done=>setTimeout(done,500))]);}catch(e){console.warn('Copy failed',e);}
+  location.href=link.href;
+}
 function updatePay(){
   const input=$('.pay-amount input');if(!input)return;
   const total=Number(input.dataset.total),amount=oreOf(input.value),valid=amount>0&&amount<=total,paid=$('.paid-button');
   $('.pay-left').textContent=!amount?'Enter an amount with at most two decimals.':!valid?'That is more than you owe. The most you can register is '+kr(total)+'.':amount<total?kr(total-amount)+' will still be left to pay.':'This pays everything you owe.';
-  input.setAttribute('aria-invalid',String(!valid));paid.disabled=!valid;if(valid){paid.dataset.amount=plain(amount);$$('.pay-now').forEach(now=>now.textContent=kr(amount));}
+  input.setAttribute('aria-invalid',String(!valid));paid.disabled=!valid;if(valid){const link=$('.pay-sheet .vipps');if(link.dataset.copy)link.dataset.copy=vippsAmount(amount);paid.dataset.amount=plain(amount);$$('.pay-now').forEach(now=>now.textContent=kr(amount));}
 }
 function backFromVipps(){
   if(!vippsOpened)return;vippsOpened=false;const label=$('.pay-amount .pay-label');if(!label)return;
@@ -275,7 +281,7 @@ function backFromVipps(){
 }
 function paySheet({uid,amount,title,call,id}){
   vippsOpened=false;
-  modal('Pay '+title,`<div class="pay-person">${avatar(uid,'large')}<div><p>You owe ${esc(title)}</p><strong>${kr(amount)}</strong></div></div>${call==='due'?'':`<div class="field pay-amount"><label><span class="pay-label">Amount to pay (NOK)</span><input name="amount" type="text" inputmode="decimal" autocomplete="off" value="${plain(amount)}" data-total="${amount}" aria-describedby="pay-left"></label><p id="pay-left" class="fine muted pay-left" aria-live="polite"></p></div>`}${vippsOf(uid)?`<div class="vipps-number"><div><span class="meta">${name(uid)}’s Vipps number</span><strong>${phoneNumber(vippsOf(uid))}</strong></div>${btn('Copy','copy-vipps',`data-number="${vippsOf(uid)}"`,'small')}</div>`:`<p class="fine muted">${name(uid)} has not added a Vipps number yet.</p>`}<a class="vipps" href="${vippsLink(vippsOf(uid))}" data-action="vipps" data-number="${vippsOf(uid)||''}"><span>Pay with</span> ${vippsLogo}</a>${vippsOf(uid)?`<p class="fine muted pay-note vipps-help">Vipps opens on ${name(uid)}. Enter <b class="pay-now">${kr(amount)}</b> there. The amount is copied so you can paste it.</p><div class="vipps-qr">${qrSvg(vippsLink(vippsOf(uid)),'QR code that opens Vipps on '+name(uid))}<p class="fine muted">Scan with your phone’s camera. Vipps opens on ${name(uid)}. Enter <b class="pay-now">${kr(amount)}</b> there.</p></div>`:''}${btn('I’ve paid','paid',`data-call="${call}" data-id="${id}" data-amount="${plain(amount)}" data-total="${plain(amount)}"`,'paid-button')}<p class="fine muted pay-note">${name(uid)} confirms in Home. when the money arrives. Then the amount is cleared.</p>${formError}`,'pay-sheet');updatePay();
+  modal('Pay '+title,`<div class="pay-person">${avatar(uid,'large')}<div><p>You owe ${esc(title)}</p><strong>${kr(amount)}</strong></div></div>${call==='due'?'':`<div class="field pay-amount"><label><span class="pay-label">Amount to pay (NOK)</span><input name="amount" type="text" inputmode="decimal" autocomplete="off" value="${plain(amount)}" data-total="${amount}" aria-describedby="pay-left"></label><p id="pay-left" class="fine muted pay-left" aria-live="polite"></p></div>`}${vippsOf(uid)?`<div class="vipps-number"><div><span class="meta">${name(uid)}’s Vipps number</span><strong>${phoneNumber(vippsOf(uid))}</strong></div>${btn('Copy','copy-vipps',`data-number="${vippsOf(uid)}"`,'small')}</div>`:`<p class="fine muted">${name(uid)} has not added a Vipps number yet.</p>`}<a class="vipps" href="${vippsLink(vippsOf(uid))}" data-action="vipps" data-copy="${vippsOf(uid)?vippsAmount(amount):''}"><span>Pay with</span> ${vippsLogo}</a>${vippsOf(uid)?`<p class="fine muted pay-note vipps-help">Vipps opens on ${name(uid)}. Enter <b class="pay-now">${kr(amount)}</b> there. The amount is copied so you can paste it.</p><div class="vipps-qr">${qrSvg(vippsLink(vippsOf(uid)),'QR code that opens Vipps on '+name(uid))}<p class="fine muted">Scan with your phone’s camera. Vipps opens on ${name(uid)}. Enter <b class="pay-now">${kr(amount)}</b> there.</p></div>`:''}${btn('I’ve paid','paid',`data-call="${call}" data-id="${id}" data-amount="${plain(amount)}" data-total="${plain(amount)}"`,'paid-button')}<p class="fine muted pay-note">${name(uid)} confirms in Home. when the money arrives. Then the amount is cleared.</p>${formError}`,'pay-sheet');updatePay();
 }
 function choreForm(c){
   const repeats=[0,1,2,3,7,14,28];if(c&&!repeats.includes(c.repeat_days))repeats.push(c.repeat_days);
@@ -381,7 +387,7 @@ document.addEventListener('click',async event=>{
     if(action==='update-app'){if(updateWaiting){updateWaiting.postMessage('ACTIVATE_UPDATE');}return;}
     if(action==='push-later'){localStorage.setItem('home.push-later','1');showPush();return;}
     if(action==='copy-vipps'){await navigator.clipboard.writeText(button.dataset.number);button.textContent='Copied';return;}
-    if(action==='vipps'){vippsOpened=true;if(button.dataset.number)navigator.clipboard?.writeText($('.paid-button').dataset.amount.replace('.00','').replace('.',',')).catch(()=>{});setTimeout(()=>{if(document.visibilityState==='visible'&&document.hasFocus())notify('Vipps did not open. Open it yourself, then come back and tap “I’ve paid”.');},2500);return;}
+    if(action==='vipps'){vippsOpened=true;if(button.dataset.copy){event.preventDefault();await openVipps(button);}setTimeout(()=>{if(document.visibilityState==='visible'&&document.hasFocus())notify('Vipps did not open. Open it yourself, then come back and tap “I’ve paid”.');},2500);return;}
     if(action==='pay-person'){const amount=data.expenses.reduce((n,e)=>n+(e.payer===record?remaining(e,me.user.id,true):0),0);paySheet({uid:record,amount,title:memberName(record),call:'person',id:record});return;}
     if(action==='pay-expense'){const e=data.expenses.find(e=>e.id===record);paySheet({uid:e.payer,amount:remaining(e,me.user.id,true),title:memberName(e.payer),call:'expense',id:record});return;}
     if(action==='paid'){button.disabled=true;const amount=button.dataset.amount;await ({person:()=>api(path+'/pay',{user_id:record,amount,total:button.dataset.total}),expense:()=>api(`${path}/expenses/${record}/settle`,{amount}),due:()=>api(`${path}/dues/${record}/sent`,{})}[button.dataset.call])();closeModal();notify('Marked as paid. Waiting for confirmation.');await reload();return;}
